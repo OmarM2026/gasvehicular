@@ -3,7 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GasVehicular Chile · Puntos de carga GLP y GNC</title>
+<title>GasVehicular Chile · Dónde cargar gas GLP y GNC vehicular: precios, horarios y direcciones</title>
+<!-- Para buscadores y redes sociales -->
+<meta name="description" content="Encuentra dónde cargar gas vehicular (GLP y GNC) en Chile: mapa de estaciones con dirección, horario de atención y precio por litro actualizado con datos oficiales de la CNE.">
+<link rel="canonical" href="https://omarm2026.github.io/gasvehicular/">
+<meta name="theme-color" content="#0f7a55">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_CL">
+<meta property="og:site_name" content="GasVehicular Chile">
+<meta property="og:title" content="GasVehicular Chile · Dónde cargar gas GLP y GNC">
+<meta property="og:description" content="Mapa de estaciones de gas vehicular en Chile con dirección, horario y precio actualizado (datos oficiales CNE).">
+<meta property="og:url" content="https://omarm2026.github.io/gasvehicular/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%BD%3C/text%3E%3C/svg%3E">
+<!-- GOOGLE_VERIFICACION -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "GasVehicular Chile",
+  "url": "https://omarm2026.github.io/gasvehicular/",
+  "description": "Mapa de puntos de carga de gas vehicular (GLP y GNC) en Chile con dirección, horario de atención y precio actualizado con datos oficiales de la Comisión Nacional de Energía.",
+  "applicationCategory": "TravelApplication",
+  "operatingSystem": "Web",
+  "inLanguage": "es-CL",
+  "areaServed": { "@type": "Country", "name": "Chile" },
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CLP" }
+}
+</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="datos-verificados.js"></script>
@@ -70,6 +96,9 @@
   dialog { border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); max-width:520px; }
   dialog::backdrop { background:rgba(0,0,0,.4); }
   .small { font-size:12px; color:var(--muted); }
+  .about { padding:16px; font-size:13px; color:var(--muted); }
+  .about h2 { font-size:14px; color:var(--ink); margin:0 0 6px; }
+  .about p { margin:0 0 8px; }
   .viewtabs { display:none; }
   .vermapa { display:none; }
   /* Celular: pestañas Lista / Mapa, cada vista a pantalla completa y la página se desplaza normal */
@@ -134,7 +163,7 @@
       <label class="small"><input type="checkbox" id="openOnly"> Solo estaciones con horario informado</label>
     </div>
     <div class="summary" id="summary"></div>
-    <div class="list" id="list"></div>
+    <div class="list" id="list"><noscript><div class="about"><h2>GasVehicular Chile</h2><p>Mapa de puntos de carga de gas vehicular (GLP y GNC) en Chile con dirección, horario y precio. Activa JavaScript para usar la aplicación.</p></div></noscript></div>
   </aside>
   <div id="mapwrap"><div id="map"></div></div>
 </main>
@@ -430,6 +459,18 @@ function filtered() {
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clp = n => '$' + Math.round(n).toLocaleString('es-CL');
 
+// Texto informativo al final de la lista (también ayuda a que Google entienda de qué trata la página)
+const ABOUT_HTML = `<section class="about">
+  <h2>¿Dónde cargar gas vehicular en Chile?</h2>
+  <p><b>GasVehicular Chile</b> reúne en un solo mapa los puntos de carga de <b>gas licuado (GLP)</b> y
+  <b>gas natural comprimido (GNC)</b> para vehículos en todo Chile, con su <b>dirección</b>,
+  <b>horario de atención</b> y <b>precio</b>.</p>
+  <p>Los precios y direcciones provienen de la fuente oficial de la Comisión Nacional de Energía
+  (CNE, Bencina en Línea) y se revisan automáticamente cada 3 horas. Los horarios los verificamos
+  llamando a cada estación y con los reportes de los usuarios.</p>
+  <p>¿Ves un dato incorrecto? Usa el enlace «¿Algo está mal? Repórtalo» de cada estación.</p>
+</section>`;
+
 function isStale(upd) {
   if (!upd) return false;
   const d = new Date(upd); if (isNaN(d)) return false;
@@ -470,6 +511,7 @@ function render() {
         ${rep ? ` · <a href="${esc(rep)}" target="_blank" rel="noopener">¿Algo está mal? Repórtalo</a>` : ''}</div>
     </div>`;
   }).join('') : '<div class="empty">No hay puntos de carga con esos filtros.</div>';
+  list.insertAdjacentHTML('beforeend', ABOUT_HTML);
 
   // mapa
   if (!HAS_MAP) return;
