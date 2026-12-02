@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GasVehicular Chile · Puntos de carga GLP y GNC</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="datos-verificados.js"></script>
+<style>
+  :root {
+    --bg: #f5f6f4; --panel: #ffffff; --ink: #1d2320; --muted: #5d6a63;
+    --line: #dfe4e0; --accent: #0f7a55; --accent-soft: #e3f3ec; --warn: #a45c00;
+    --glp: #0f7a55; --gnc: #2a5fa8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#121614; --panel:#1b201d; --ink:#e7ece9; --muted:#9aa8a0; --line:#2c3430;
+            --accent:#3fc28f; --accent-soft:#1d3329; --warn:#e0a24a; --glp:#3fc28f; --gnc:#6f9ee6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line);
+           display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  header .status { margin-left:auto; font-size:13px; color:var(--muted); }
+  main { flex:1; display:grid; grid-template-columns: 400px 1fr; min-height:0; }
+  aside { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
+  .filters { padding:12px 16px; border-bottom:1px solid var(--line); display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; }
+  select { text-overflow:ellipsis; }
+  #mapwrap { min-width:0; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; min-width:0; }
+  input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px;
+                          background:var(--bg); color:var(--ink); }
+  button { cursor:pointer; background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  button.ghost { background:transparent; color:var(--accent); }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg label { flex:1; text-align:center; padding:7px 0; cursor:pointer; font-weight:600; font-size:14px; }
+  .seg input { display:none; }
+  .seg input:checked + span { color:var(--accent); }
+  .seg label:has(input:checked) { background:var(--accent-soft); }
+  .summary { padding:8px 16px; font-size:13px; color:var(--muted); border-bottom:1px solid var(--line); }
+  .list { overflow:auto; flex:1; }
+  .card { padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; display:grid;
+          grid-template-columns:1fr auto; gap:2px 12px; }
+  .card:hover, .card.active { background:var(--accent-soft); }
+  .card .name { font-weight:600; }
+  .card .addr, .card .hours, .card .meta { font-size:13px; color:var(--muted); grid-column:1; }
+  .card .price { grid-column:2; grid-row:1 / span 3; text-align:right; }
+  .price .v { font-size:20px; font-weight:700; font-variant-numeric: tabular-nums; }
+  .price .u { font-size:12px; color:var(--muted); display:block; }
+  .tag { display:inline-block; font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; color:#fff; margin-right:4px; }
+  .tag.GLP { background:var(--glp); } .tag.GNC { background:var(--gnc); }
+  .best { color:var(--accent); font-size:11px; font-weight:700; }
+  .old { color:var(--warn); }
+  .card a { color:var(--accent); font-size:13px; font-weight:600; text-decoration:none; }
+  #map { height:100%; }
+  .leaflet-tooltip.tt { font: 13px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:6px 10px;
+                        border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--ink); }
+  .leaflet-tooltip.tt::before { border-top-color: var(--panel); }
+  .tt-brand { font-weight:700; margin-bottom:2px; }
+  .tt b { font-variant-numeric: tabular-nums; }
+  .tt-u { color:var(--muted); font-size:11px; }
+  .empty { padding:24px 16px; color:var(--muted); }
+  .empty h2 { color:var(--ink); font-size:16px; margin:0 0 8px; }
+  .empty ol { padding-left:18px; }
+  .empty code { background:var(--bg); padding:1px 4px; border-radius:4px; font-size:12px; word-break:break-all; }
+  dialog { border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); max-width:520px; }
+  dialog::backdrop { background:rgba(0,0,0,.4); }
+  .small { font-size:12px; color:var(--muted); }
+  @media (max-width: 800px) {
+    main { grid-template-columns:1fr; grid-template-rows: 45vh 1fr; }
+    aside { order:2; border-right:0; }
+    #mapwrap { order:1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>⛽ GasVehicular Chile</h1>
+    <div class="sub">Puntos de carga GLP y GNC · datos oficiales CNE (Bencina en Línea)</div>
+  </div>
+  <div class="status" id="status">Sin datos cargados</div>
+  <button class="ghost" id="btnData">Datos</button>
+</header>
+
+<main>
+  <aside>
+    <div class="filters">
+      <div class="seg" role="radiogroup" aria-label="Tipo de gas">
+        <label><input type="radio" name="fuel" value="ALL" checked><span>Todos</span></label>
+        <label><input type="radio" name="fuel" value="GLP"><span>GLP</span></label>
+        <label><input type="radio" name="fuel" value="GNC"><span>GNC</span></label>
+      </div>
+      <div class="row">
+        <select id="region"><option value="">Todas las regiones</option></select>
+        <select id="comuna"><option value="">Todas las comunas</option></select>
+      </div>
+      <input id="q" type="search" placeholder="Buscar dirección, marca o comuna…">
+      <div class="row">
+        <select id="sort">
+          <option value="price">Ordenar: menor precio</option>
+          <option value="dist">Ordenar: más cerca</option>
+          <option value="name">Ordenar: nombre</option>
+        </select>
+        <button id="btnNear">📍 Cerca de mí</button>
+      </div>
+      <label class="small"><input type="checkbox" id="openOnly"> Solo estaciones con horario informado</label>
+    </div>
+    <div class="summary" id="summary"></div>
+    <div class="list" id="list"></div>
+  </aside>
+  <div id="mapwrap"><div id="map"></div></div>
+</main>
+
+<dialog id="dlg">
+  <h2 style="margin-top:0">Fuente de datos</h2>
+  <p class="small">La app usa la API oficial de la Comisión Nacional de Energía (CNE), la misma que alimenta
+    <em>Bencina en Línea</em>. Necesitas un token personal y gratuito de
+    <a href="https://api.cne.cl/register" target="_blank" rel="noopener">api.cne.cl/register</a>.</p>
+  <p class="small"><b>Entra con tu cuenta de api.cne.cl</b>. La contraseña no se guarda: solo se usa para pedir el token.</p>
+  <div class="row">
+    <input id="email" type="email" placeholder="Correo" autocomplete="username">
+    <input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password">
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="btnLogin">Entrar y descargar</button>
+  </div>
+  <p class="small" style="margin-top:14px">…o, si ya tienes un token, pégalo aquí:</p>
+  <div class="row">
+    <input id="token" type="password" placeholder="Token">
+    <button class="ghost" id="btnFetch">Descargar</button>
+  </div>
+  <p class="small" style="margin-top:14px">También puedes cargar un archivo <code>.json</code> con la respuesta de
+    <code>https://api.cne.cl/api/v4/estaciones</code>:</p>
+  <input id="file" type="file" accept=".json,application/json" style="width:100%">
+  <p class="small" id="dlgMsg"></p>
+  <div class="row" style="margin-top:8px"><button class="ghost" id="btnClose">Cerrar</button></div>
+</dialog>
+
+<script>
+// Enlace prellenado del Formulario de Google para reportes de usuarios (vacío = botón oculto).
+// Debe contener los valores de ejemplo XXCODIGOXX, XXESTACIONXX y GLP.
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSf4TG1J0fjSHFvjEqA0Q78OZPrzVv6kooakcLIUeaQVqfybcA/viewform?usp=pp_url&entry.81594450=XXCODIGOXX&entry.19866448=XXESTACIONXX&entry.1755305448=GLP';
+const API = 'https://api.cne.cl/api/v4/estaciones';
+const LOGIN = 'https://api.cne.cl/api/login';
+const CACHE_KEY = 'gasvehicular.cache.v1';
+const STALE_DAYS = 15;
+
+let stations = [];   // normalizadas
+let userPos = null;
+let markers = new Map();
+let activeId = null;
+
+// ---------- Mapa ----------
+const HAS_MAP = typeof L !== 'undefined';
+let map = null, layer = null, userMarker = null;
+if (HAS_MAP) {
+  map = L.map('map', { zoomControl: true }).setView([-33.45, -70.66], 11);
+  // Mapa base de Esri: funciona también al abrir el archivo con doble clic.
+  // (tile.openstreetmap.org bloquea páginas locales sin "Referer" y CARTO ahora pide clave.)
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    attribution: 'Mapa &copy; Esri, HERE, Garmin, &copy; OpenStreetMap y comunidad GIS'
+  }).addTo(map);
+  layer = L.layerGroup().addTo(map);
+} else {
+  document.getElementById('map').innerHTML = '<div class="empty">No se pudo cargar el mapa (sin conexión). La lista sigue funcionando.</div>';
+}
+
+// ---------- Normalización tolerante de la respuesta CNE ----------
+const pick = (o, ...keys) => { for (const k of keys) { const v = k.split('.').reduce((a, p) => a?.[p], o); if (v !== undefined && v !== null && v !== '') return v; } return undefined; };
+const num = v => { if (v === undefined || v === null) return NaN; const n = parseFloat(String(v).replace(/[^\d.,-]/g, '').replace(',', '.')); return n; };
+
+function gasKind(key) {
+  const k = String(key).toUpperCase();
+  if (/GNC|GAS\s*NATURAL/.test(k)) return 'GNC';
+  if (/GLP|GAS\s*LICUADO/.test(k)) return 'GLP';
+  return null;
+}
+
+function extractPrices(p) {
+  const out = {};
+  if (!p) return out;
+  const entries = Array.isArray(p)
+    ? p.map(x => [pick(x, 'nombre', 'combustible', 'tipo', 'nombre_combustible') ?? '', x])
+    : Object.entries(p);
+  for (const [key, val] of entries) {
+    const kind = gasKind(key) || gasKind(pick(val, 'nombre_largo', 'nombre') ?? '');
+    if (!kind) continue;
+    const price = typeof val === 'object' ? num(pick(val, 'precio', 'valor', 'price')) : num(val);
+    if (!isFinite(price) || price <= 0) continue;
+    out[kind] = {
+      price,
+      unit: String((typeof val === 'object' && pick(val, 'unidad_cobro', 'unidad')) || (kind === 'GNC' ? '$/m³' : '$/L')).replace(/m3$/i, 'm³'),
+      updated: typeof val === 'object' ? pick(val, 'fecha_actualizacion', 'fecha', 'actualizado') : undefined,
+      hourUpd: typeof val === 'object' ? pick(val, 'hora_actualizacion') : undefined,
+    };
+  }
+  return out;
+}
+
+function rawService(s) {
+  const p = s.precios || {};
+  for (const [k, v] of Object.entries(p)) if (gasKind(k) && v?.tipo_atencion) return v.tipo_atencion;
+  return null;
+}
+
+function normalize(raw) {
+  const arr = Array.isArray(raw) ? raw : (raw.data || raw.estaciones || raw.results || []);
+  const res = [];
+  for (const s of arr) {
+    const prices = extractPrices(pick(s, 'precios', 'combustibles', 'prices'));
+    if (!Object.keys(prices).length) continue; // solo estaciones con gas vehicular
+    const lat = num(pick(s, 'ubicacion.latitud', 'latitud', 'lat'));
+    const lng = num(pick(s, 'ubicacion.longitud', 'longitud', 'lng', 'lon'));
+    const calle = pick(s, 'ubicacion.direccion', 'direccion', 'direccion_calle') ?? '';
+    const nro = pick(s, 'direccion_numero') ?? '';
+    const comuna = pick(s, 'ubicacion.nombre_comuna', 'nombre_comuna', 'comuna') ?? '';
+    const region = pick(s, 'ubicacion.nombre_region', 'nombre_region', 'region') ?? '';
+    let horario = pick(s, 'horario_atencion', 'horario', 'ubicacion.horario_atencion');
+    if (horario && typeof horario === 'object') horario = Object.values(horario).join(' · ');
+    if (horario) horario = String(horario).replace(/(\d\d:\d\d):00/g, '$1').trim();
+    let brand = pick(s, 'distribuidor.marca', 'distribuidor.nombre', 'marca') ?? '';
+    if (typeof brand === 'object') brand = '';
+    const pagos = pick(s, 'metodos_de_pago') || {};
+    const gasP = Object.values(prices)[0];
+    res.push({
+      id: String(pick(s, 'codigo', 'id') ?? res.length).trim(),
+      brand: String(brand),
+      logo: pick(s, 'distribuidor.logo'),
+      name: pick(s, 'razon_social.razon_social', 'razon_social', 'nombre_fantasia', 'nombre') ?? 'Estación',
+      address: `${calle} ${nro}`.trim(),
+      comuna: String(comuna).trim(), region: String(region).trim(),
+      hours: horario || null,
+      maintenance: !!pick(s, 'en_mantenimiento'),
+      service: gasP && rawService(s),
+      payments: Object.entries(pagos).filter(([, v]) => v).map(([k]) => k),
+      lat, lng, prices,
+    });
+  }
+  return applyVerified(res);
+}
+
+// ---------- Datos verificados por nosotros (planilla de levantamiento → datos-verificados.js) ----------
+const VERIFIED = window.GAS_VERIFIED || {};
+const yes = v => /^s[ií]/i.test(String(v || '').trim());
+const no = v => /^(no\b|sin atenci|cerrad)/i.test(String(v || '').trim());
+function dayText(label, v) {
+  v = String(v || '').trim();
+  if (!v) return null;
+  if (no(v)) return `${label} cerrado`;
+  if (yes(v)) return `${label} abierto (horario por confirmar)`;
+  return `${label} ${v.replace(/\s*\/\s*/g, ' y ').replace(/(\d{1,2}:\d{2})\s+(\d{1,2}:\d{2}\s*-)/g, '$1 y $2')}`;
+}
+function applyVerified(list) {
+  if (!Object.keys(VERIFIED).length) return list;
+  const out = [];
+  for (const s of list) {
+    let hit = null;
+    for (const kind of Object.keys(s.prices)) {
+      const v = VERIFIED[`${s.id}|${kind}`];
+      if (!v) continue;
+      hit = v;
+      if (no(v.vende)) { delete s.prices[kind]; continue; }   // ya no vende este gas
+      const p = s.prices[kind];
+      // El GNC se vende por m³; la unidad en litros solo se aplica al GLP
+      if (kind === 'GNC') p.unit = '$/m³';
+      else if (/^l/i.test(v.unidad || '')) p.unit = '$/L';
+      else if (/m/i.test(v.unidad || '')) p.unit = '$/m³';
+      const precio = num(v.precio);
+      if (isFinite(precio) && precio > 0) { p.price = precio; p.updated = v.fecha; p.verified = true; }
+      else if (yes(v.precio)) { p.verified = true; if (v.fecha) p.updated = v.fecha; }
+    }
+    if (!Object.keys(s.prices).length) continue;           // ya no vende gas vehicular: se oculta
+    if (hit) {
+      const h = yes(hit.h24) ? 'Abierto 24 horas'
+        : [dayText('Lun-Vie', hit.lv), dayText('Sáb', hit.sab), dayText('Dom/Fest', hit.dom)].filter(Boolean).join(' · ');
+      if (h) s.hours = h;
+      if (hit.pagos) s.payments = hit.pagos.split(/[,;\/]| y /).map(x => x.trim()).filter(Boolean)
+                                      .map(x => x[0].toUpperCase() + x.slice(1));
+      // Solo se marca como verificada si hay datos reales (no basta con "24 h = no")
+      const substantive = hit.fecha || hit.lv || hit.sab || hit.dom || yes(hit.h24) || hit.vende || hit.precio || hit.unidad || hit.pagos;
+      if (substantive) s.verifiedAt = hit.fecha || true;
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+// ---------- Carga de datos ----------
+function setData(raw, source) {
+  const list = normalize(raw);
+  if (!list.length) {
+    const arr = Array.isArray(raw) ? raw : (raw.data || raw.estaciones || raw.results || raw);
+    const sample = JSON.stringify(Array.isArray(arr) ? arr[0] : arr)?.slice(0, 600);
+    throw new Error('No reconocí estaciones con GLP o GNC en la respuesta. Copia este fragmento y envíaselo a quien mantiene la app: ' + sample);
+  }
+  stations = list;
+  localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), source, raw }));
+  fillRegions();
+  setStatus(source, Date.now());
+  render();
+}
+
+function setStatus(source, at) {
+  const d = new Date(at);
+  document.getElementById('status').textContent =
+    `${stations.length} estaciones · ${source} · ${d.toLocaleDateString('es-CL')} ${d.toLocaleTimeString('es-CL', {hour:'2-digit', minute:'2-digit'})}`;
+}
+
+async function login() {
+  const msg = document.getElementById('dlgMsg');
+  const email = $('email').value.trim(), password = $('pass').value;
+  if (!email || !password) { msg.textContent = 'Ingresa correo y contraseña.'; return; }
+  msg.textContent = 'Entrando…';
+  try {
+    const r = await fetch(LOGIN, { method: 'POST', body: new URLSearchParams({ email, password }) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.token) throw new Error(j.error || j.message || j.status || `No se pudo entrar (HTTP ${r.status}). Revisa correo y contraseña.`);
+    $('pass').value = '';
+    localStorage.setItem('gasvehicular.email', email);
+    $('token').value = j.token;
+    await fetchApi();
+  } catch (e) {
+    msg.textContent = e instanceof TypeError ? 'No se pudo conectar con api.cne.cl.' : e.message;
+  }
+}
+
+async function fetchApi() {
+  const token = $('token').value.trim();
+  const msg = document.getElementById('dlgMsg');
+  if (!token) { msg.textContent = 'Entra con tu cuenta o pega tu token.'; return; }
+  localStorage.setItem('gasvehicular.token', token);
+  msg.textContent = 'Descargando estaciones…';
+  try {
+    const r = await fetch(API, { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json();
+    if (j && typeof j.status === 'string' && /token/i.test(j.status)) {
+      localStorage.removeItem('gasvehicular.token');
+      throw new Error('El token no es válido o expiró. Vuelve a entrar con tu correo y contraseña.');
+    }
+    if (!r.ok) throw new Error(`La API respondió ${r.status}`);
+    setData(j, 'API CNE');
+    msg.textContent = 'Listo.';
+    $('dlg').close();
+  } catch (e) {
+    msg.textContent = (e instanceof TypeError)
+      ? 'El navegador bloqueó la conexión. Usa la opción de cargar el archivo .json.'
+      : e.message;
+    if (!$('dlg').open) $('dlg').showModal();
+  }
+}
+
+document.getElementById('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const msg = document.getElementById('dlgMsg');
+  try { setData(JSON.parse(await f.text()), 'archivo CNE'); msg.textContent = 'Listo.'; document.getElementById('dlg').close(); }
+  catch (err) { msg.textContent = err.message; }
+});
+
+// ---------- Filtros ----------
+const $ = id => document.getElementById(id);
+const fuel = () => document.querySelector('input[name=fuel]:checked').value;
+
+function fillRegions() {
+  const regs = [...new Set(stations.map(s => s.region).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  $('region').innerHTML = '<option value="">Todas las regiones</option>' + regs.map(r => `<option>${esc(r)}</option>`).join('');
+  fillComunas();
+}
+function fillComunas() {
+  const reg = $('region').value;
+  const coms = [...new Set(stations.filter(s => !reg || s.region === reg).map(s => s.comuna).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  $('comuna').innerHTML = '<option value="">Todas las comunas</option>' + coms.map(c => `<option>${esc(c)}</option>`).join('');
+}
+
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function distKm(a, b) {
+  const R = 6371, toR = x => x * Math.PI / 180;
+  const dLat = toR(b.lat - a.lat), dLng = toR(b.lng - a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(toR(a.lat))*Math.cos(toR(b.lat))*Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const mainPrice = (s, f) => f === 'ALL' ? Math.min(...Object.values(s.prices).map(p => p.price)) : s.prices[f]?.price;
+
+function filtered() {
+  const f = fuel(), reg = $('region').value, com = $('comuna').value, q = norm($('q').value.trim());
+  const only24 = $('openOnly').checked;
+  let list = stations.filter(s =>
+    (f === 'ALL' || s.prices[f]) &&
+    (!reg || s.region === reg) && (!com || s.comuna === com) &&
+    (!q || norm(`${s.name} ${s.brand} ${s.address} ${s.comuna} ${s.region}`).includes(q)) &&
+    (!only24 || s.hours));
+  list.forEach(s => s.dist = userPos && isFinite(s.lat) ? distKm(userPos, s) : null);
+  const sort = $('sort').value;
+  list.sort((a, b) =>
+    sort === 'dist' && userPos ? (a.dist ?? 1e9) - (b.dist ?? 1e9) :
+    sort === 'name' ? a.name.localeCompare(b.name, 'es') :
+    mainPrice(a, f) - mainPrice(b, f));
+  return list;
+}
+
+// ---------- Render ----------
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clp = n => '$' + Math.round(n).toLocaleString('es-CL');
+
+function isStale(upd) {
+  if (!upd) return false;
+  const d = new Date(upd); if (isNaN(d)) return false;
+  return (Date.now() - d) / 86400000 > STALE_DAYS;
+}
+
+function render() {
+  const list = $('list');
+  if (!stations.length) { list.innerHTML = emptyHelp(); $('summary').textContent = ''; return; }
+  const f = fuel(), items = filtered();
+  const minBy = {};
+  for (const s of items) for (const [k, p] of Object.entries(s.prices)) minBy[k] = Math.min(minBy[k] ?? Infinity, p.price);
+  const parts = Object.entries(minBy).map(([k, v]) => `${k} desde ${clp(v)}`);
+  $('summary').textContent = `${items.length} puntos de carga${parts.length ? ' · ' + parts.join(' · ') : ''}`;
+
+  list.innerHTML = items.length ? items.map(s => {
+    const kinds = f === 'ALL' ? Object.keys(s.prices) : [f];
+    const priceHtml = kinds.map(k => {
+      const p = s.prices[k];
+      return `<div><span class="tag ${k}">${k}</span><span class="v">${clp(p.price)}</span>
+        <span class="u">${esc(p.unit)}${p.price === minBy[k] ? ' · <span class="best">MÁS BARATO</span>' : ''}</span></div>`;
+    }).join('');
+    const upd = kinds.map(k => s.prices[k].updated).filter(Boolean)[0];
+    const confirmed = kinds.some(k => s.prices[k].verified);
+    const rep = reportUrl(s, kinds[0]);
+    const dir = isFinite(s.lat) ? `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}` : null;
+    return `<div class="card ${s.id === activeId ? 'active' : ''}" data-id="${esc(s.id)}">
+      <div class="name">${esc(s.brand || s.name)}${s.maintenance ? ' <span class="old">· En mantenimiento</span>' : ''}
+        ${s.brand ? `<div class="small" style="font-weight:400">${esc(s.name)}</div>` : ''}</div>
+      <div class="price">${priceHtml}</div>
+      <div class="addr">📍 ${esc(s.address)}${s.comuna ? ', ' + esc(s.comuna) : ''}${s.region ? ' · ' + esc(s.region) : ''}${s.dist != null ? ` · ${s.dist.toFixed(1)} km` : ''}</div>
+      <div class="hours">🕑 ${s.hours ? esc(s.hours) : '<i>Horario no informado a la CNE</i>'}${s.service ? ' · ' + esc(s.service) : ''}</div>
+      ${s.payments.length ? `<div class="meta">💳 ${esc(s.payments.join(', '))}</div>` : ''}      ${s.verifiedAt ? `<div class="meta"><span class="best">✔ VERIFICADO</span> con la estación${s.verifiedAt !== true ? ` (${esc(s.verifiedAt)})` : ''}</div>` : ''}
+      <div class="meta">${upd ? (confirmed
+          ? `<span>Precio confirmado ${esc(upd)}</span> · `
+          : `<span class="${isStale(upd) ? 'old' : ''}">Precio actualizado ${esc(upd)}${isStale(upd) ? ' (antiguo)' : ''}</span> · `) : ''}
+        ${dir ? `<a href="${dir}" target="_blank" rel="noopener">Cómo llegar →</a>` : ''}
+        ${rep ? ` · <a href="${esc(rep)}" target="_blank" rel="noopener">¿Algo está mal? Repórtalo</a>` : ''}</div>
+    </div>`;
+  }).join('') : '<div class="empty">No hay puntos de carga con esos filtros.</div>';
+
+  // mapa
+  if (!HAS_MAP) return;
+  layer.clearLayers(); markers.clear();
+  const pts = [];
+  for (const s of items) {
+    if (!isFinite(s.lat) || !isFinite(s.lng)) continue;
+    const k = f === 'ALL' ? (s.prices.GLP ? 'GLP' : 'GNC') : f;
+    const color = getComputedStyle(document.documentElement).getPropertyValue(k === 'GLP' ? '--glp' : '--gnc').trim();
+    const m = L.circleMarker([s.lat, s.lng], { radius: 8, color: '#fff', weight: 2, fillColor: color, fillOpacity: .95 })
+      .bindPopup(`<b>${esc(s.brand || s.name)}</b><br>${esc(s.address)}, ${esc(s.comuna)}<br>🕑 ${esc(s.hours || 'Horario no informado')}<br>` +
+        Object.entries(s.prices).map(([k, p]) => `<b>${k}</b> ${clp(p.price)} ${esc(p.unit)}`).join('<br>'))
+      .bindTooltip(`<div class="tt-brand">${esc(s.brand || s.name)}</div>` +
+        Object.entries(s.prices).filter(([pk]) => f === 'ALL' || pk === f)
+          .map(([pk, p]) => `<div><span class="tag ${pk}">${pk}</span> <b>${clp(p.price)}</b> <span class="tt-u">${esc(p.unit)}</span></div>`).join(''),
+        { direction: 'top', offset: [0, -8], className: 'tt' })
+      .on('click', () => highlight(s.id, false));
+    m.addTo(layer); markers.set(s.id, m); pts.push([s.lat, s.lng]);
+  }
+  if (pts.length && !render.keepView) map.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
+  render.keepView = false;
+}
+
+function reportUrl(s, kind) {
+  if (!FEEDBACK_URL) return null;
+  try {
+    const u = new URL(FEEDBACK_URL);
+    const params = [...u.searchParams.entries()];
+    for (const [k, v] of params) {
+      if (v === 'XXCODIGOXX') u.searchParams.set(k, s.id);
+      else if (v === 'XXESTACIONXX') u.searchParams.set(k, `${s.brand || s.name} · ${s.address}, ${s.comuna}`);
+      else if (v === 'GLP') u.searchParams.set(k, kind);
+    }
+    return u.toString();
+  } catch { return null; }
+}
+
+function highlight(id, pan = true) {
+  activeId = id;
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.dataset.id === id));
+  const m = markers.get(id);
+  if (m && pan) { map.setView(m.getLatLng(), 15); m.openPopup(); }
+  if (!pan) document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function emptyHelp() {
+  return `<div class="empty"><h2>Carga los datos oficiales</h2>
+  <ol>
+    <li>Obtén tu token gratuito en <a href="https://api.cne.cl/register" target="_blank" rel="noopener">api.cne.cl/register</a>.</li>
+    <li>Pulsa <b>Datos</b> (arriba a la derecha) y pégalo.</li>
+    <li>Si el navegador bloquea la descarga, abre la URL de la API, guarda el resultado como <code>.json</code> y súbelo.</li>
+  </ol>
+  <p class="small">Los datos se guardan en este navegador para que la app funcione sin volver a descargarlos.</p></div>`;
+}
+
+// ---------- Eventos ----------
+$('list').addEventListener('click', e => {
+  if (e.target.closest('a')) return;
+  const c = e.target.closest('.card'); if (c) highlight(c.dataset.id);
+});
+document.querySelectorAll('input[name=fuel]').forEach(r => r.addEventListener('change', render));
+$('region').addEventListener('change', () => { fillComunas(); render(); });
+['comuna', 'sort', 'openOnly'].forEach(id => $(id).addEventListener('change', render));
+$('q').addEventListener('input', () => { clearTimeout(render.t); render.t = setTimeout(render, 150); });
+$('btnData').addEventListener('click', () => $('dlg').showModal());
+$('btnClose').addEventListener('click', () => $('dlg').close());
+$('btnFetch').addEventListener('click', fetchApi);
+$('btnLogin').addEventListener('click', login);
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+$('btnNear').addEventListener('click', () => {
+  if (!navigator.geolocation) return alert('Tu navegador no permite geolocalización.');
+  navigator.geolocation.getCurrentPosition(p => {
+    userPos = { lat: p.coords.latitude, lng: p.coords.longitude };
+    $('region').value = ''; fillComunas(); $('sort').value = 'dist';
+    render.keepView = true; render();
+    if (HAS_MAP) {
+      if (userMarker) userMarker.remove();
+      userMarker = L.marker([userPos.lat, userPos.lng]).addTo(map).bindPopup('Estás aquí');
+      map.setView([userPos.lat, userPos.lng], 13);
+    }
+  }, () => alert('No se pudo obtener tu ubicación.'));
+});
+
+// ---------- Inicio ----------
+(async function init() {
+  // Versión de prueba para compartir: trae los datos incluidos y no pide cuenta CNE
+  const EMBED = window.GAS_EMBED;
+  if (EMBED) {
+    stations = normalize(EMBED.raw);
+    fillRegions();
+    $('btnData').style.display = 'none';
+    $('status').textContent = `${stations.length} estaciones · Versión de prueba · precios CNE al ${new Date(EMBED.at).toLocaleDateString('es-CL')}`;
+    render();
+    return;
+  }
+  // Versión publicada en internet: lee los datos que GitHub Actions descarga de la CNE (data/estaciones.json)
+  if (location.protocol.startsWith('http')) {
+    try {
+      const r = await fetch('data/estaciones.json', { cache: 'no-cache' });
+      if (r.ok) {
+        const pub = await r.json();
+        stations = normalize(pub.raw);
+        fillRegions();
+        $('btnData').style.display = 'none';
+        const d = new Date(pub.at);
+        $('status').textContent = `${stations.length} estaciones · precios CNE actualizados ${d.toLocaleDateString('es-CL')} ${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`;
+        render();
+        return;
+      }
+    } catch {}
+  }
+  const tok = localStorage.getItem('gasvehicular.token');
+  if (tok) $('token').value = tok;
+  $('email').value = localStorage.getItem('gasvehicular.email') || '';
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY));
+    if (c) { stations = normalize(c.raw); fillRegions(); setStatus(c.source + ' (guardado)', c.at); }
+  } catch {}
+  render();
+  // refresco automático si el caché tiene más de 6 horas y hay token
+  const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+  if (tok && (!c || Date.now() - c.at > 6 * 3600e3)) fetchApi();
+})();
+</script>
+</body>
+</html>
