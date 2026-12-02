@@ -1,0 +1,77 @@
+# Descarga cada 3 horas los precios oficiales de la CNE y los publica en data/estaciones.json.
+# Usa los secretos CNE_EMAIL y CNE_PASSWORD (Settings → Secrets and variables → Actions).
+# El token y la contraseña nunca quedan en el sitio publicado.
+name: Actualizar datos CNE
+
+on:
+  schedule:
+    - cron: '15 */3 * * *'   # cada 3 horas (hora UTC)
+  workflow_dispatch:          # botón "Run workflow" para correrlo a mano
+
+permissions:
+  contents: write
+
+concurrency:
+  group: actualizar-cne
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar estaciones con GLP/GNC desde la CNE
+        env:
+          CNE_EMAIL: ${{ secrets.CNE_EMAIL }}
+          CNE_PASSWORD: ${{ secrets.CNE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CNE_EMAIL:-}" ] || [ -z "${CNE_PASSWORD:-}" ]; then
+            echo "Faltan los secretos CNE_EMAIL y/o CNE_PASSWORD"; exit 1
+          fi
+
+          TOKEN=$(curl -sS --fail -X POST https://api.cne.cl/api/login \
+            --data-urlencode "email=${CNE_EMAIL}" \
+            --data-urlencode "password=${CNE_PASSWORD}" | jq -r '.token // empty')
+          if [ -z "$TOKEN" ]; then echo "No se pudo iniciar sesión en la CNE"; exit 1; fi
+          echo "::add-mask::$TOKEN"
+
+          curl -sS --fail -H "Authorization: Bearer ${TOKEN}" \
+            https://api.cne.cl/api/v4/estaciones -o /tmp/cne.json
+
+          AT=$(date +%s%3N)
+          jq -c --argjson at "$AT" '
+            {at: $at,
+             raw: [ (if type == "array" then . else (.data // []) end)[]
+                    | select((.precios | type) == "object" and ((.precios | keys) | any(test("^(GLP|GNC)$"; "i"))))
+                    | del(.servicios, .punto_electrico)
+                    | .precios |= with_entries(select(.key | test("^(GLP|GNC)$"; "i"))) ]}
+          ' /tmp/cne.json > /tmp/estaciones.json
+
+          N=$(jq '.raw | length' /tmp/estaciones.json)
+          echo "Estaciones con gas vehicular: $N"
+          if [ "$N" -lt 10 ]; then
+            echo "Respuesta sospechosa (menos de 10 estaciones); no se publica"; exit 1
+          fi
+
+          mkdir -p data
+          # Solo se actualiza si cambió algo además de la hora de descarga
+          if [ -f data/estaciones.json ] && \
+             [ "$(jq -cS .raw data/estaciones.json)" = "$(jq -cS .raw /tmp/estaciones.json)" ]; then
+            echo "Sin cambios en los datos"
+          else
+            mv /tmp/estaciones.json data/estaciones.json
+          fi
+
+      - name: Guardar cambios
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add data/estaciones.json
+          if git diff --cached --quiet; then
+            echo "Nada que publicar"
+          else
+            git commit -m "Datos CNE $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git push
+          fi
