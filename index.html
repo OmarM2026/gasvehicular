@@ -70,10 +70,29 @@
   dialog { border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); max-width:520px; }
   dialog::backdrop { background:rgba(0,0,0,.4); }
   .small { font-size:12px; color:var(--muted); }
+  .viewtabs { display:none; }
+  .vermapa { display:none; }
+  /* Celular: pestañas Lista / Mapa, cada vista a pantalla completa y la página se desplaza normal */
   @media (max-width: 800px) {
-    main { grid-template-columns:1fr; grid-template-rows: 45vh 1fr; }
-    aside { order:2; border-right:0; }
-    #mapwrap { order:1; }
+    body { height:auto; min-height:100vh; }
+    header { padding:8px 12px; gap:4px; }
+    header h1 { font-size:16px; }
+    header .sub { display:none; }
+    header .status { margin-left:0; width:100%; font-size:12px; order:3; }
+    .viewtabs { display:flex; position:sticky; top:0; z-index:1000; background:var(--panel); border-bottom:1px solid var(--line); }
+    .viewtabs button { flex:1; background:transparent; color:var(--muted); border:0; border-bottom:3px solid transparent;
+                       border-radius:0; padding:10px 0; font-size:15px; }
+    .viewtabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+    main { display:block; }
+    aside { border-right:0; overflow:visible; }
+    .filters { padding:10px 12px; gap:6px; }
+    .summary { padding:6px 12px; }
+    .list { overflow:visible; }
+    .card { padding:12px; }
+    .vermapa { display:inline; }
+    #mapwrap { display:none; height:calc(100vh - 110px); height:calc(100dvh - 110px); }
+    body.show-map aside { display:none; }
+    body.show-map #mapwrap { display:block; }
   }
 </style>
 </head>
@@ -86,6 +105,10 @@
   <div class="status" id="status">Sin datos cargados</div>
   <button class="ghost" id="btnData">Datos</button>
 </header>
+<nav class="viewtabs" aria-label="Vista">
+  <button type="button" data-v="list" class="on">📋 Lista</button>
+  <button type="button" data-v="map">🗺️ Mapa</button>
+</nav>
 
 <main>
   <aside>
@@ -443,7 +466,7 @@ function render() {
       <div class="meta">${upd ? (confirmed
           ? `<span>Precio confirmado ${esc(upd)}</span> · `
           : `<span class="${isStale(upd) ? 'old' : ''}">Precio actualizado ${esc(upd)}${isStale(upd) ? ' (antiguo)' : ''}</span> · `) : ''}
-        ${dir ? `<a href="${dir}" target="_blank" rel="noopener">Cómo llegar →</a>` : ''}
+        ${isFinite(s.lat) ? `<a href="#" class="vermapa">Ver en mapa</a> · ` : ''}${dir ? `<a href="${dir}" target="_blank" rel="noopener">Cómo llegar →</a>` : ''}
         ${rep ? ` · <a href="${esc(rep)}" target="_blank" rel="noopener">¿Algo está mal? Repórtalo</a>` : ''}</div>
     </div>`;
   }).join('') : '<div class="empty">No hay puntos de carga con esos filtros.</div>';
@@ -466,6 +489,7 @@ function render() {
       .on('click', () => highlight(s.id, false));
     m.addTo(layer); markers.set(s.id, m); pts.push([s.lat, s.lng]);
   }
+  lastPts = pts;
   if (pts.length && !render.keepView) map.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
   render.keepView = false;
 }
@@ -483,6 +507,22 @@ function reportUrl(s, kind) {
     return u.toString();
   } catch { return null; }
 }
+
+// ---------- Vista celular: Lista / Mapa ----------
+let lastPts = [];
+const isMobile = () => matchMedia('(max-width: 800px)').matches;
+function setView(v, focusId) {
+  document.body.classList.toggle('show-map', v === 'map');
+  document.querySelectorAll('.viewtabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === 'map' && HAS_MAP) {
+    map.invalidateSize();                       // el mapa estaba oculto: recalcular tamaño
+    if (focusId) highlight(focusId);
+    else if (userPos) map.setView([userPos.lat, userPos.lng], 13);
+    else if (lastPts.length) map.fitBounds(lastPts, { padding: [30, 30], maxZoom: 14 });
+  }
+  if (v === 'list') window.scrollTo({ top: 0 });
+}
+document.querySelectorAll('.viewtabs button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
 
 function highlight(id, pan = true) {
   activeId = id;
@@ -504,8 +544,13 @@ function emptyHelp() {
 
 // ---------- Eventos ----------
 $('list').addEventListener('click', e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  if (e.target.closest('.vermapa')) { e.preventDefault(); setView('map', c.dataset.id); return; }
   if (e.target.closest('a')) return;
-  const c = e.target.closest('.card'); if (c) highlight(c.dataset.id);
+  if (isMobile()) {             // en celular, tocar la tarjeta solo la marca (no salta al mapa)
+    activeId = c.dataset.id;
+    document.querySelectorAll('.card').forEach(x => x.classList.toggle('active', x === c));
+  } else highlight(c.dataset.id);
 });
 document.querySelectorAll('input[name=fuel]').forEach(r => r.addEventListener('change', render));
 $('region').addEventListener('change', () => { fillComunas(); render(); });
