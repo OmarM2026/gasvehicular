@@ -789,5 +789,16 @@ $('btnNear').addEventListener('click', () => {
   if (tok && (!c || Date.now() - c.at > 6 * 3600e3)) fetchApi();
 })();
 </script>
+<!-- Cloudflare Web Analytics: sin cookies ni datos personales. Solo se carga en el sitio publicado,
+     para que las pruebas locales y la versión compartida por WhatsApp no cuenten como visitas. -->
+<script>
+if (location.hostname === 'gasvehicularchile.cl' || location.hostname === 'www.gasvehicularchile.cl') {
+  const s = document.createElement('script');
+  s.defer = true;
+  s.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  s.setAttribute('data-cf-beacon', '{"token": "d5394f2951664e8c9a72cad34cdb5c6f"}');
+  document.body.appendChild(s);
+}
+</script>
 </body>
 </html>
