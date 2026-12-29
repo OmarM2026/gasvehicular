@@ -412,9 +412,14 @@ function applyVerified(list) {
       if (kind === 'GNC') p.unit = '$/m³';
       else if (/^l/i.test(v.unidad || '')) p.unit = '$/L';
       else if (/m/i.test(v.unidad || '')) p.unit = '$/m³';
+      // La confirmación telefónica vale solo mientras la CNE no informe un precio posterior a la llamada
       const precio = num(v.precio);
-      if (isFinite(precio) && precio > 0) { p.price = precio; p.updated = v.fecha; p.verified = true; }
-      else if (yes(v.precio)) { p.verified = true; if (v.fecha) p.updated = v.fecha; }
+      const fm = String(v.fecha || '').match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+      const llamada = fm ? `${fm[3]}-${fm[2].padStart(2, '0')}-${fm[1].padStart(2, '0')}` : null;   // AAAA-MM-DD
+      const cneMasNuevo = llamada && p.updated && String(p.updated).slice(0, 10) > llamada;
+      if (cneMasNuevo) { /* se mantiene el precio y la fecha de la CNE */ }
+      else if (isFinite(precio) && precio > 0) { p.price = precio; p.updated = v.fecha; p.verified = true; }
+      else if (yes(v.precio) && llamada) { p.verified = true; p.updated = v.fecha; }
     }
     if (!Object.keys(s.prices).length) continue;           // ya no vende gas vehicular: se oculta
     if (hit) {
